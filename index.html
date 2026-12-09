@@ -20,6 +20,8 @@ header{grid-area:top;display:flex;align-items:center;gap:8px;padding:0 14px;bord
 header h1{font-size:16px;font-weight:700;margin:0 auto 0 0;letter-spacing:.2px}
 #stage{grid-area:stage;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#101214;min-height:0}
 #cv{max-width:100%;max-height:100%;display:none;box-shadow:0 8px 40px #000a}
+#mk{position:absolute;display:none;touch-action:none;cursor:crosshair}
+#st{font-size:12px;color:var(--mute);margin-top:10px;min-height:16px;line-height:1.4}
 #drop{text-align:center;color:var(--mute);border:2px dashed var(--line);border-radius:12px;padding:48px 56px;cursor:pointer}
 #drop b{display:block;color:var(--ink);font-size:20px;margin-bottom:6px}
 #stage.over #drop{border-color:var(--acc);color:var(--ink)}
@@ -58,6 +60,7 @@ header button{padding:6px 8px;font-size:13px}
 <main id="stage">
   <div id="drop"><b>Drop photos here</b>or tap to choose. Everything stays on your device.</div>
   <canvas id="cv"></canvas>
+  <canvas id="mk"></canvas>
   <div id="hint">Hold the compare button to see the original</div>
 </main>
 <div id="strip"></div>
@@ -264,6 +267,140 @@ function save(m){
 }
 $('#exp1').onclick=()=>{if(cur>=0)save(imgs[cur])};
 $('#expAll').onclick=async()=>{for(const m of imgs)await save(m)};
+
+// ---------- AI tools ----------
+panel.insertAdjacentHTML('afterbegin',`<details open><summary>AI tools</summary>
+ <div class="chips"><button id="aiUp" class="pri">Fix pixelation (2x)</button><button id="aiRm">Remove objects</button><button id="aiRest">Restore original</button></div>
+ <div id="rmTools" hidden><label class="row">Brush size<input type="range" id="bs" min="6" max="120" value="40"><output id="bsv">40</output></label>
+ <div class="chips"><button id="rmGo" class="pri">Remove painted area</button><button id="rmClr">Clear</button><button id="rmDone">Done</button></div></div>
+ <div id="st" aria-live="polite"></div></details>`);
+const st=t=>$('#st').textContent=t,tick=()=>new Promise(r=>setTimeout(r,30));
+const loadJS=u=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=()=>no(new Error('Could not load '+u));document.head.append(s)});
+function swap(m,c){
+  if(!m.orig)m.orig=m.el;
+  return new Promise(r=>{const im=new Image();im.onload=()=>{m.el=im;m.rot=0;m.flip=false;m.aspect=0;r()};im.src=c.toDataURL('image/png')});
+}
+$('#aiRest').onclick=()=>{const m=imgs[cur];if(!m||!m.orig){st('Nothing to restore.');return}
+  m.el=m.orig;m.orig=null;m.rot=0;m.flip=false;m.aspect=0;st('Original restored.');schedule();strip()};
+
+// Fix pixelation: AI upscaler, with a built-in fallback
+function classicUp(m){
+  const src=geo(m,4096),k=Math.min(2,4096/Math.max(src.width,src.height)),c=document.createElement('canvas');
+  c.width=Math.round(src.width*k);c.height=Math.round(src.height*k);
+  const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(src,0,0,c.width,c.height);
+  const id=x.getImageData(0,0,c.width,c.height),d=id.data,b=box(d,c.width,c.height,1),b2=box(d,c.width,c.height,3);
+  for(let i=0;i<d.length;i+=4)for(let j=0;j<3;j++){const v=(d[i+j]+b[i+j])/2;d[i+j]=v+(v-b2[i+j])*1.1}
+  x.putImageData(id,0,0);return c;
+}
+let upscaler=null;
+$('#aiUp').onclick=async()=>{
+  const m=imgs[cur];if(!m)return;
+  try{
+    if(!upscaler){
+      st('Loading the upscaling model (first use only)...');
+      await loadJS('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.11.0/dist/tf.min.js');
+      await loadJS('https://cdn.jsdelivr.net/npm/upscaler@latest/dist/browser/umd/upscaler.min.js');
+      await loadJS('https://cdn.jsdelivr.net/npm/@upscalerjs/esrgan-slim@latest/dist/umd/2x.min.js');
+      const model=window.ESRGANSlim2x||window.ESRGANSlim;if(!model)throw new Error('No model');
+      upscaler=new Upscaler({model});
+    }
+    st('Upscaling...');await tick();
+    const url=await upscaler.upscale(geo(m,1600),{patchSize:64,padding:4,progress:p=>st('Upscaling '+Math.round(p*100)+'%')});
+    const im=new Image();await new Promise(r=>{im.onload=r;im.src=url});
+    if(!m.orig)m.orig=m.el;Object.assign(m,{el:im,rot:0,flip:false,aspect:0});
+    st('Done. New size: '+im.naturalWidth+' x '+im.naturalHeight+'.');
+  }catch(e){
+    console.warn(e);st('The AI model could not load, so the built-in fix was used instead.');await tick();
+    await swap(m,classicUp(m));
+  }
+  schedule();strip();
+};
+
+// Remove objects: paint a mask, then fill it in
+const mk=$('#mk'),mxc=mk.getContext('2d');let maskOn=false,painting=false,last=null,lama=null;
+function layout(){
+  if(!maskOn)return;
+  const a=cv.getBoundingClientRect(),b=stage.getBoundingClientRect();
+  Object.assign(mk.style,{left:a.left-b.left+'px',top:a.top-b.top+'px',width:a.width+'px',height:a.height+'px'});
+}
+const od=draw;draw=function(o){od(o);layout()};
+addEventListener('resize',layout);
+function sync(){mk.width=cv.width;mk.height=cv.height;layout()}
+$('#aiRm').onclick=()=>{if(cur<0)return;maskOn=!maskOn;mk.style.display=maskOn?'block':'none';$('#rmTools').hidden=!maskOn;
+  if(maskOn){sync();st('Paint over what you want removed, then press Remove painted area.')}};
+$('#rmDone').onclick=()=>{maskOn=false;mk.style.display='none';$('#rmTools').hidden=true;st('')};
+$('#rmClr').onclick=()=>mxc.clearRect(0,0,mk.width,mk.height);
+$('#bs').oninput=e=>$('#bsv').textContent=e.target.value;
+const pos=e=>{const r=mk.getBoundingClientRect();return[(e.clientX-r.left)*mk.width/r.width,(e.clientY-r.top)*mk.height/r.height]};
+function stroke(a,b){
+  mxc.strokeStyle='rgba(255,60,90,.6)';mxc.lineCap='round';mxc.lineWidth=+$('#bs').value*mk.width/mk.getBoundingClientRect().width;
+  mxc.beginPath();mxc.moveTo(a[0],a[1]);mxc.lineTo(b[0],b[1]);mxc.stroke();
+}
+mk.onpointerdown=e=>{painting=true;mk.setPointerCapture(e.pointerId);last=pos(e);stroke(last,last)};
+mk.onpointermove=e=>{if(!painting)return;const p=pos(e);stroke(last,p);last=p};
+mk.onpointerup=mk.onpointercancel=()=>painting=false;
+
+async function getLama(){
+  if(lama)return lama;
+  st('Downloading the object-removal model (about 200 MB, first use only)...');
+  await loadJS('https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.1/dist/ort.min.js');
+  ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.1/dist/';
+  const r=await fetch('https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx');
+  if(!r.ok)throw new Error('Model download failed');
+  lama=await ort.InferenceSession.create(await r.arrayBuffer(),{executionProviders:['wasm']});
+  return lama;
+}
+function classicFill(cd,md,S){
+  const d=new Uint8ClampedArray(cd.data),u=new Uint8Array(S*S);
+  for(let p=0;p<S*S;p++)u[p]=md.data[p*4+3]>40?1:0;
+  for(let it=0;it<S;it++){
+    const f=[];
+    for(let y=0;y<S;y++)for(let x=0;x<S;x++){
+      const p=y*S+x;if(!u[p])continue;let r=0,g=0,b=0,n=0;
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+        const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=S||Y>=S)continue;const q=Y*S+X;
+        if(!u[q]){r+=d[q*4];g+=d[q*4+1];b+=d[q*4+2];n++}}
+      if(n)f.push([p,r/n,g/n,b/n]);
+    }
+    if(!f.length)break;
+    for(const a of f){d[a[0]*4]=a[1];d[a[0]*4+1]=a[2];d[a[0]*4+2]=a[3];u[a[0]]=0}
+  }
+  return new ImageData(d,S,S);
+}
+$('#rmGo').onclick=async()=>{
+  const m=imgs[cur];if(!m)return;
+  const c=geo(m,3000),W=c.width,H=c.height,x=c.getContext('2d');
+  const mc=document.createElement('canvas');mc.width=W;mc.height=H;const mq=mc.getContext('2d');mq.drawImage(mk,0,0,W,H);
+  const md=mq.getImageData(0,0,W,H).data,M=new Uint8Array(W*H);let x0=W,y0=H,x1=-1,y1=-1;
+  for(let p=0;p<M.length;p++)if(md[p*4+3]>40){M[p]=1;const px=p%W,py=(p/W)|0;if(px<x0)x0=px;if(px>x1)x1=px;if(py<y0)y0=py;if(py>y1)y1=py}
+  if(x1<0){st('Paint over the area you want removed first.');return}
+  const side=Math.round(Math.min(W,H,Math.max(256,Math.max(x1-x0,y1-y0)*2.2)));
+  const sx=Math.max(0,Math.min(W-side,Math.round((x0+x1)/2-side/2))),sy=Math.max(0,Math.min(H-side,Math.round((y0+y1)/2-side/2)));
+  const S=512,mkc=s=>{const k=document.createElement('canvas');k.width=k.height=S;k.getContext('2d').drawImage(s,sx,sy,side,side,0,0,S,S);return k.getContext('2d').getImageData(0,0,S,S)};
+  const cd=mkc(c),mm=mkc(mc);let out;
+  try{
+    const ses=await getLama();st('Removing... this can take up to a minute.');await tick();
+    const img=new Float32Array(3*S*S),msk=new Float32Array(S*S),N=S*S;
+    for(let p=0;p<N;p++){img[p]=cd.data[p*4]/255;img[N+p]=cd.data[p*4+1]/255;img[2*N+p]=cd.data[p*4+2]/255;msk[p]=mm.data[p*4+3]>40?1:0}
+    const r=await ses.run({image:new ort.Tensor('float32',img,[1,3,S,S]),mask:new ort.Tensor('float32',msk,[1,1,S,S])});
+    const o=r[Object.keys(r)[0]].data;let top=0;for(let p=0;p<o.length;p+=97)top=Math.max(top,o[p]);
+    const sc=top<=1.5?255:1;out=new ImageData(S,S);
+    for(let p=0;p<N;p++){out.data[p*4]=o[p]*sc;out.data[p*4+1]=o[N+p]*sc;out.data[p*4+2]=o[2*N+p]*sc;out.data[p*4+3]=255}
+  }catch(e){
+    console.warn(e);st('The AI model could not load, so the built-in fill was used (best for small objects).');await tick();
+    out=classicFill(cd,mm,S);
+  }
+  const rc=document.createElement('canvas');rc.width=rc.height=S;rc.getContext('2d').putImageData(out,0,0);
+  const t=document.createElement('canvas');t.width=t.height=side;const tx=t.getContext('2d');
+  tx.imageSmoothingQuality='high';tx.drawImage(rc,0,0,side,side);
+  const td=tx.getImageData(0,0,side,side).data,reg=x.getImageData(sx,sy,side,side);
+  for(let yy=0;yy<side;yy++)for(let xx=0;xx<side;xx++)if(M[(sy+yy)*W+sx+xx]){
+    const i=(yy*side+xx)*4;reg.data[i]=td[i];reg.data[i+1]=td[i+1];reg.data[i+2]=td[i+2]}
+  x.putImageData(reg,sx,sy);
+  await swap(m,c);mxc.clearRect(0,0,mk.width,mk.height);schedule();strip();
+  setTimeout(()=>{if(maskOn)sync()},150);
+  if(!$('#st').textContent.startsWith('The AI'))st('Done. Use Restore original to go back.');
+};
 </script>
 </body>
 </html>
