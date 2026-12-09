@@ -907,13 +907,16 @@ async function getLLM(){
 }
 async function smartPrompt(text){
   const m=imgs[cur],pr=$('#pr');if(!m){pr.textContent='Open a photo first.';return}
-  const sys='You turn photo editing requests into JSON. Reply with JSON only, shaped like {"adjust":{},"preset":null,"crop":null,"rotate":null,"flip":false,"actions":[]}. "adjust" may use these keys with numbers to add (positive or negative): '+KEYS.map(k=>k+' ('+lim(k).join(' to ')+')').join(', ')+'. Use values around 15 to 40 unless the user asks for a strong change. "preset" is one of '+Object.keys(PRESETS).join(', ')+' or null. "crop" is one of 1:1, 4:5, 3:2, 16:9 or null. "rotate" is "left", "right" or null. "actions" may contain: fix_pixelation, remove_text, remove_logo, remove_background, blur_background.';
+  const sys='You turn photo editing requests into JSON. Reply with JSON only, shaped like {"adjust":{},"preset":null,"crop":null,"rotate":null,"flip":false,"actions":[]}. "adjust" may use these keys with numbers to add (positive or negative): '+KEYS.map(k=>k+' ('+lim(k).join(' to ')+')').join(', ')+'. Use values around 15 to 40 unless the user asks for a strong change. "preset" is one of '+Object.keys(PRESETS).join(', ')+' or null. "crop" is one of 1:1, 4:5, 3:2, 16:9 or null. "rotate" is "left", "right" or null. "actions" may contain: fix_pixelation, remove_text, remove_logo, remove_background, blur_background. Example: the request "make it warmer and sharper" gives {"adjust":{"temp":25,"sharpen":30},"preset":null,"crop":null,"rotate":null,"flip":false,"actions":[]}';
   const eng=await getLLM();pr.textContent='Thinking...';
-  const r=await eng.chat.completions.create({messages:[{role:'system',content:sys},{role:'user',content:text}],temperature:0,max_tokens:300,response_format:{type:'json_object'}});
-  const j=JSON.parse(r.choices[0].message.content),done=[],acts=new Set(Array.isArray(j.actions)?j.actions:[]);
+  const r=await eng.chat.completions.create({messages:[{role:'system',content:sys},{role:'user',content:text}],temperature:0,max_tokens:300});
+  const mt=(r.choices[0].message.content||'').match(/\{[\s\S]*\}/);if(!mt)throw new Error('the model did not return JSON');
+  let j;try{j=JSON.parse(mt[0])}catch(e){throw new Error('the model returned invalid JSON')}
+  if(!j||typeof j!=='object')throw new Error('the model returned no edits');
+  const done=[],acts=new Set(Array.isArray(j.actions)?j.actions:[]);
   push();
-  for(const[k,v]of Object.entries(j.adjust||{}))if(KEYS.includes(k)&&typeof v==='number'){const[a,b]=lim(k);m.set[k]=Math.round(Math.max(a,Math.min(b,m.set[k]+v)));done.push(k)}
   if(PRESETS[j.preset]){Object.assign(m.set,PRESETS[j.preset]);done.push(j.preset)}
+  for(const[k,v]of Object.entries(j.adjust||{}))if(KEYS.includes(k)&&typeof v==='number'){const[a,b]=lim(k);m.set[k]=Math.round(Math.max(a,Math.min(b,m.set[k]+v)));done.push(k)}
   const ar={'1:1':1,'4:5':.8,'3:2':1.5,'16:9':16/9}[j.crop];if(ar){m.aspect=ar;done.push('crop '+j.crop)}
   if(j.rotate==='left'||j.rotate==='right'){m.rot=(m.rot+(j.rotate==='left'?3:1))%4;done.push('rotate')}
   if(j.flip===true){m.flip=!m.flip;done.push('flip')}
