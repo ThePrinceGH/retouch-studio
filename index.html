@@ -405,12 +405,14 @@ addEventListener('appinstalled',()=>$('#install').hidden=true);
 
 // ---------- AI tools ----------
 panel.insertAdjacentHTML('afterbegin',`<details open><summary>AI tools</summary>
- <div class="chips"><button id="aiUp" class="pri">Fix pixelation (2x)</button><button id="aiRm">Remove objects</button><button id="aiRest">Restore original</button></div>
+ <div class="chips"><button id="aiUp" class="pri">Fix pixelation (2x)</button><button id="aiRm">Select and fill</button><button id="aiRest">Restore original</button></div>
  <div class="chips"><button id="aiLogo" class="pri">Remove logo</button><button id="aiTxt">Find text</button><select id="objSel" aria-label="Find an object"><option value="">Find object...</option><option>person</option><option>car</option><option>truck</option><option>bus</option><option>bicycle</option><option>motorcycle</option><option>dog</option><option>cat</option><option>bird</option><option>bottle</option><option>cup</option><option>chair</option><option>bench</option><option>umbrella</option><option>backpack</option><option>handbag</option><option>cell phone</option><option>laptop</option><option>potted plant</option><option>boat</option></select></div>
  <div class="chips"><button id="bgRm">Remove background</button><button id="bgBlur">Blur background</button><input type="color" id="bgCol" value="#ffffff" aria-label="Background colour" style="width:34px;height:30px;border:1px solid var(--line);border-radius:6px;background:none;padding:2px"><button id="bgFill">Colour background</button></div>
  <div id="rmTools" hidden><div class="chips" id="tools"><button data-t="brush" class="on">Brush</button><button data-t="box">Select box</button><button data-t="wand">Click logo</button></div>
  <label class="row">Sensitivity<input type="range" id="tol" min="5" max="80" value="22"><output id="tolv">22</output></label>
- <label style="display:flex;gap:6px;font-size:13px;color:var(--mute);margin-top:10px"><input type="checkbox" id="prec" checked>Precise: logo shape only</label><label class="row">Brush size<input type="range" id="bs" min="6" max="120" value="40"><output id="bsv">40</output></label>
+ <label style="display:flex;gap:6px;font-size:13px;color:var(--mute);margin-top:10px"><input type="checkbox" id="prec" checked>Precise: logo shape only</label>
+ <label class="row">Fill with<select id="fillMode" style="grid-column:2/4"><option value="content">Content-aware (AI)</option><option value="color">Colour</option><option value="gen">Generated image (beta)</option></select></label>
+ <div class="chips"><input type="color" id="fillCol" value="#808080" hidden aria-label="Fill colour" style="width:44px;height:32px;border:1px solid var(--line);border-radius:6px;background:none;padding:2px"><input id="fillText" hidden placeholder="Describe what to fill with, e.g. green grass" style="flex:1;min-width:0;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:7px 8px;font:inherit"></div><label class="row">Brush size<input type="range" id="bs" min="6" max="120" value="40"><output id="bsv">40</output></label>
  <div class="chips"><button id="rmGo" class="pri">Remove painted area</button><button id="rmClr">Clear</button><button id="rmDone">Done</button></div></div>
  <div id="st" aria-live="polite"></div></details>`);
 const st=t=>$('#st').textContent=t,tick=()=>new Promise(r=>setTimeout(r,30));
@@ -652,6 +654,33 @@ $('#rmGo').onclick=async()=>{
   // Only the marked pixels (plus a thin feathered edge) are ever changed; everything else stays exactly as it was
   const d=Math.max(2,Math.round(Math.max(W,H)/800)),Md=dilate(M,W,H,d),Al=feather(Md,W,H,d);
   for(let p=0;p<M.length;p++)if(M[p])Al[p]=255;
+  const mode=$('#fillMode').value;
+  if(mode!=='content'){
+    try{
+      const rad=mode==='gen'?Math.max(4,Math.round(Math.max(W,H)/200)):d,Af=feather(dilate(M,W,H,Math.max(1,d>>1)),W,H,rad);
+      for(let p=0;p<M.length;p++)if(M[p])Af[p]=255;
+      const fc=document.createElement('canvas');fc.width=W;fc.height=H;const f=fc.getContext('2d');
+      if(mode==='color'){f.fillStyle=$('#fillCol').value;f.fillRect(0,0,W,H)}
+      else{
+        const t=$('#fillText').value.trim();if(!t){st('Describe what to fill with first.');return}
+        st('Generating the fill... this can take up to a minute. Only your text is sent to the free image service.');await tick();
+        const g=await genCanvas(t);
+        let bx0=W,by0=H,bx1=0,by1=0;
+        for(let p=0;p<M.length;p++)if(M[p]){const px=p%W,py=(p/W)|0;if(px<bx0)bx0=px;if(px>bx1)bx1=px;if(py<by0)by0=py;if(py>by1)by1=py}
+        bx0=Math.max(0,bx0-rad);by0=Math.max(0,by0-rad);bx1=Math.min(W,bx1+rad);by1=Math.min(H,by1+rad);
+        const bw=bx1-bx0,bh=by1-by0,k=Math.max(bw/g.width,bh/g.height),sw=bw/k,sh=bh/k;
+        f.drawImage(g,(g.width-sw)/2,(g.height-sh)/2,sw,sh,bx0,by0,bw,bh);
+      }
+      const cx=c.getContext('2d'),a=cx.getImageData(0,0,W,H),b=f.getImageData(0,0,W,H);
+      for(let p=0;p<Af.length;p++){const al=Af[p];if(!al)continue;const i=p*4,k=al/255;
+        a.data[i]=a.data[i]*(1-k)+b.data[i]*k;a.data[i+1]=a.data[i+1]*(1-k)+b.data[i+1]*k;a.data[i+2]=a.data[i+2]*(1-k)+b.data[i+2]*k}
+      cx.putImageData(a,0,0);
+      await swap(m,c);mxc.clearRect(0,0,mk.width,mk.height);schedule();strip();
+      setTimeout(()=>{if(maskOn)sync()},150);
+      st('Done. The selection was filled. Use Restore original to go back.');
+    }catch(e){console.warn(e);st('Could not make the fill. The free image service may be busy. Try again, or use Content-aware or Colour.')}
+    return;
+  }
   let rs=regions(Md,W,H);
   if(rs.length>8)rs=[[Math.min(...rs.map(r=>r[0])),Math.min(...rs.map(r=>r[1])),Math.max(...rs.map(r=>r[2])),Math.max(...rs.map(r=>r[3]))]];
   let fb=false;
@@ -837,6 +866,16 @@ async function bgAction(mode){
     st('Done. Use Restore original to go back.'+(mode==='transparent'?' Export as PNG or WebP to keep the transparency.':''));
   }catch(e){console.warn(e);st('Background removal could not load. Check your connection and try again.')}
 }
+async function genCanvas(t){
+  const im=new Image();im.crossOrigin='anonymous';
+  await new Promise((ok,no)=>{im.onload=ok;im.onerror=()=>no(new Error('The image service did not respond'));
+    im.src='https://image.pollinations.ai/prompt/'+encodeURIComponent(t)+'?width=1024&height=1024&nologo=true&seed='+Math.floor(Math.random()*1e6)});
+  const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;
+  const q=c.getContext('2d');q.drawImage(im,0,0);q.getImageData(0,0,1,1);
+  return c;
+}
+const FL={content:'Remove painted area',color:'Fill painted area',gen:'Generate fill (beta)'};
+$('#fillMode').onchange=e=>{const v=e.target.value;$('#rmGo').textContent=FL[v];$('#fillCol').hidden=v!=='color';$('#fillText').hidden=v!=='gen'};
 $('#bgRm').onclick=()=>bgAction('transparent');
 $('#bgBlur').onclick=()=>bgAction('blur');
 $('#bgFill').onclick=()=>bgAction('color');
