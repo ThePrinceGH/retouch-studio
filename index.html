@@ -17,12 +17,13 @@ body{font-family:Figtree,system-ui,sans-serif;background:var(--bg);color:var(--i
 button,select{font:inherit;color:inherit}
 button{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 12px;cursor:pointer}
 button:hover{border-color:var(--acc)}
+select{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
 button.pri{background:var(--acc);color:#06201e;border-color:var(--acc);font-weight:700}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 header{grid-area:top;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--line);background:var(--panel)}
 header h1{font-size:16px;font-weight:700;margin:0 auto 0 0;letter-spacing:.2px}
 #stage{grid-area:stage;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#101214;min-height:0}
-#cv{max-width:100%;max-height:100%;display:none;box-shadow:0 8px 40px #000a}
+#cv{max-width:100%;max-height:100%;display:none;box-shadow:0 8px 40px #000a;background:repeating-conic-gradient(#2a2d33 0 25%,#22252a 0 50%) 0 0/20px 20px}
 #mk{position:absolute;display:none;touch-action:none;cursor:crosshair}
 #stage{touch-action:none}
 #zoom{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;transform-origin:50% 50%}
@@ -306,7 +307,8 @@ document.querySelectorAll('#aspects button').forEach(b=>b.addEventListener('clic
 // ---------- export ----------
 function save(m){
   return new Promise(res=>{
-    const out=process(geo(m,6000),m.set),f=$('#fmt').value;
+    const o0=process(geo(m,6000),m.set),f=$('#fmt').value;let out=o0;
+    if(f==='jpeg'){out=document.createElement('canvas');out.width=o0.width;out.height=o0.height;const q=out.getContext('2d');q.fillStyle='#fff';q.fillRect(0,0,out.width,out.height);q.drawImage(o0,0,0)}
     out.toBlob(b=>{
       const a=document.createElement('a');a.href=URL.createObjectURL(b);
       a.download=m.name+'-edited.'+(f==='jpeg'?'jpg':f);a.click();
@@ -404,15 +406,18 @@ addEventListener('appinstalled',()=>$('#install').hidden=true);
 // ---------- AI tools ----------
 panel.insertAdjacentHTML('afterbegin',`<details open><summary>AI tools</summary>
  <div class="chips"><button id="aiUp" class="pri">Fix pixelation (2x)</button><button id="aiRm">Remove objects</button><button id="aiRest">Restore original</button></div>
- <div class="chips"><button id="aiTxt">Find text</button><select id="objSel" aria-label="Find an object"><option value="">Find object...</option><option>person</option><option>car</option><option>truck</option><option>bus</option><option>bicycle</option><option>motorcycle</option><option>dog</option><option>cat</option><option>bird</option><option>bottle</option><option>cup</option><option>chair</option><option>bench</option><option>umbrella</option><option>backpack</option><option>handbag</option><option>cell phone</option><option>laptop</option><option>potted plant</option><option>boat</option></select></div>
- <div id="rmTools" hidden><label class="row">Brush size<input type="range" id="bs" min="6" max="120" value="40"><output id="bsv">40</output></label>
+ <div class="chips"><button id="aiLogo" class="pri">Remove logo</button><button id="aiTxt">Find text</button><select id="objSel" aria-label="Find an object"><option value="">Find object...</option><option>person</option><option>car</option><option>truck</option><option>bus</option><option>bicycle</option><option>motorcycle</option><option>dog</option><option>cat</option><option>bird</option><option>bottle</option><option>cup</option><option>chair</option><option>bench</option><option>umbrella</option><option>backpack</option><option>handbag</option><option>cell phone</option><option>laptop</option><option>potted plant</option><option>boat</option></select></div>
+ <div class="chips"><button id="bgRm">Remove background</button><button id="bgBlur">Blur background</button><input type="color" id="bgCol" value="#ffffff" aria-label="Background colour" style="width:34px;height:30px;border:1px solid var(--line);border-radius:6px;background:none;padding:2px"><button id="bgFill">Colour background</button></div>
+ <div id="rmTools" hidden><div class="chips" id="tools"><button data-t="brush" class="on">Brush</button><button data-t="box">Select box</button><button data-t="wand">Click logo</button></div>
+ <label class="row">Sensitivity<input type="range" id="tol" min="5" max="80" value="22"><output id="tolv">22</output></label>
+ <label style="display:flex;gap:6px;font-size:13px;color:var(--mute);margin-top:10px"><input type="checkbox" id="prec" checked>Precise: logo shape only</label><label class="row">Brush size<input type="range" id="bs" min="6" max="120" value="40"><output id="bsv">40</output></label>
  <div class="chips"><button id="rmGo" class="pri">Remove painted area</button><button id="rmClr">Clear</button><button id="rmDone">Done</button></div></div>
  <div id="st" aria-live="polite"></div></details>`);
 const st=t=>$('#st').textContent=t,tick=()=>new Promise(r=>setTimeout(r,30));
 const loadJS=u=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=()=>no(new Error('Could not load '+u));document.head.append(s)});
 function swap(m,c){
   if(!m.orig)m.orig=m.el;
-  return new Promise(r=>{const im=new Image();im.onload=()=>{m.el=im;m.rot=0;m.flip=false;m.aspect=0;r()};im.src=c.toDataURL('image/png')});
+  return new Promise(r=>c.toBlob(bl=>{const im=new Image();im.onload=()=>{m.el=im;m.rot=0;m.flip=false;m.aspect=0;r()};im.src=URL.createObjectURL(bl)},'image/png'));
 }
 $('#aiRest').onclick=()=>{const m=imgs[cur];if(!m||!m.orig){st('Nothing to restore.');return}
   m.el=m.orig;m.orig=null;m.rot=0;m.flip=false;m.aspect=0;st('Original restored.');schedule();strip()};
@@ -470,9 +475,88 @@ function stroke(a,b){
   mxc.strokeStyle='rgba(255,60,90,.6)';mxc.lineCap='round';mxc.lineWidth=+$('#bs').value*mk.width/mk.getBoundingClientRect().width;
   mxc.beginPath();mxc.moveTo(a[0],a[1]);mxc.lineTo(b[0],b[1]);mxc.stroke();
 }
-mk.onpointerdown=e=>{painting=true;mk.setPointerCapture(e.pointerId);last=pos(e);stroke(last,last)};
-mk.onpointermove=e=>{if(!painting)return;const p=pos(e);stroke(last,p);last=p};
-mk.onpointerup=mk.onpointercancel=()=>painting=false;
+let tool='brush',snap=null,bstart=null;
+function setTool(t){tool=t;document.querySelectorAll('#tools button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));mk.style.cursor=t==='brush'?'crosshair':'cell'}
+$('#tools').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setTool(b.dataset.t)});
+$('#tol').oninput=e=>$('#tolv').textContent=e.target.value;
+const pix=()=>B.getContext('2d').getImageData(0,0,B.width,B.height).data;
+function dilate(M,w,h,r){
+  if(r<1)return M;
+  const t=new Uint8Array(w*h),o=new Uint8Array(w*h),pre=new Int32Array(Math.max(w,h)+1);
+  for(let y=0;y<h;y++){for(let x=0;x<w;x++)pre[x+1]=pre[x]+M[y*w+x];for(let x=0;x<w;x++)t[y*w+x]=pre[Math.min(w,x+r+1)]-pre[Math.max(0,x-r)]>0?1:0}
+  for(let x=0;x<w;x++){for(let y=0;y<h;y++)pre[y+1]=pre[y]+t[y*w+x];for(let y=0;y<h;y++)o[y*w+x]=pre[Math.min(h,y+r+1)]-pre[Math.max(0,y-r)]>0?1:0}
+  return o;
+}
+function feather(M,w,h,r){
+  const t=new Float32Array(w*h),o=new Uint8Array(w*h),pre=new Float32Array(Math.max(w,h)+1);
+  for(let y=0;y<h;y++){for(let x=0;x<w;x++)pre[x+1]=pre[x]+M[y*w+x];for(let x=0;x<w;x++){const a=Math.max(0,x-r),b=Math.min(w,x+r+1);t[y*w+x]=(pre[b]-pre[a])/(b-a)}}
+  for(let x=0;x<w;x++){for(let y=0;y<h;y++)pre[y+1]=pre[y]+t[y*w+x];for(let y=0;y<h;y++){const a=Math.max(0,y-r),b=Math.min(h,y+r+1);o[y*w+x]=Math.round(255*(pre[b]-pre[a])/(b-a))}}
+  return o;
+}
+function paintMask(M,w,h){
+  const t=document.createElement('canvas');t.width=w;t.height=h;const q=t.getContext('2d'),id=q.createImageData(w,h);
+  for(let p=0;p<M.length;p++)if(M[p]){id.data[p*4]=255;id.data[p*4+1]=60;id.data[p*4+2]=90;id.data[p*4+3]=153}
+  q.putImageData(id,0,0);mxc.drawImage(t,0,0,mk.width,mk.height);
+}
+// Click a logo: grow a selection over connected pixels of a similar colour
+function wand(px,py,tol){
+  const w=B.width,h=B.height,d=pix(),si=(py*w+px)*4,r0=d[si],g0=d[si+1],b0=d[si+2],T=tol*tol*3;
+  const M=new Uint8Array(w*h),stk=[py*w+px],cap=w*h*.12;let n=0;M[stk[0]]=1;
+  while(stk.length){
+    const p=stk.pop();if(++n>cap)return null;const x=p%w,y=(p/w)|0;
+    for(const q of[x>0?p-1:-1,x<w-1?p+1:-1,y>0?p-w:-1,y<h-1?p+w:-1]){
+      if(q<0||M[q])continue;const i=q*4,dr=d[i]-r0,dg=d[i+1]-g0,db=d[i+2]-b0;
+      if(dr*dr+dg*dg+db*db<=T){M[q]=1;stk.push(q)}}
+  }
+  return M;
+}
+// Box around a logo: keep only the pixels that differ from the background estimated from the box edges
+function refineBox(x0,y0,x1,y1,tol){
+  const w=B.width,h=B.height,d=pix();
+  x0=Math.max(4,x0|0);y0=Math.max(4,y0|0);x1=Math.min(w-5,x1|0);y1=Math.min(h-5,y1|0);
+  if(x1-x0<4||y1-y0<4)return null;
+  const av=(a,b)=>{const i=(b[1]*w+b[0])*4,j=(a[1]*w+a[0])*4;return[(d[i]+d[j])/2,(d[i+1]+d[j+1])/2,(d[i+2]+d[j+2])/2]};
+  const L=[],R=[],Tp=[],Bt=[];
+  for(let y=y0;y<=y1;y++){L.push(av([x0-3,y],[x0-2,y]));R.push(av([x1+2,y],[x1+3,y]))}
+  for(let x=x0;x<=x1;x++){Tp.push(av([x,y0-3],[x,y0-2]));Bt.push(av([x,y1+2],[x,y1+3]))}
+  const M=new Uint8Array(w*h),bw=x1-x0,bh=y1-y0;
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+    const fx=(x-x0)/bw,fy=(y-y0)/bh,l=L[y-y0],r=R[y-y0],t=Tp[x-x0],b=Bt[x-x0],i=(y*w+x)*4;let df=0;
+    for(let k=0;k<3;k++)df+=Math.abs(d[i+k]-((l[k]*(1-fx)+r[k]*fx)+(t[k]*(1-fy)+b[k]*fy))/2);
+    if(df/3>tol)M[y*w+x]=1;
+  }
+  return M;
+}
+mk.onpointerdown=e=>{
+  mk.setPointerCapture(e.pointerId);
+  if(tool==='brush'){painting=true;last=pos(e);stroke(last,last);return}
+  if(!B||view==='side'){st('Switch the preview to Edited, Original or Split first.');return}
+  const p=pos(e);
+  if(tool==='wand'){
+    const k=B.width/mk.width,M=wand(Math.round(p[0]*k),Math.round(p[1]*k),+$('#tol').value);
+    if(!M)st('That selected too much. Click on the logo itself, or lower the sensitivity.');
+    else{paintMask(dilate(M,B.width,B.height,2),B.width,B.height);st('Selected (red). Click more parts of the logo, or press Remove painted area.')}
+    return;
+  }
+  bstart=p;snap=mxc.getImageData(0,0,mk.width,mk.height);
+};
+mk.onpointermove=e=>{
+  if(painting){const p=pos(e);stroke(last,p);last=p;return}
+  if(!bstart)return;
+  const p=pos(e);mxc.putImageData(snap,0,0);
+  mxc.strokeStyle='#38d4c8';mxc.lineWidth=Math.max(2,mk.width/400);mxc.setLineDash([8,6]);
+  mxc.strokeRect(bstart[0],bstart[1],p[0]-bstart[0],p[1]-bstart[1]);mxc.setLineDash([]);
+};
+mk.onpointerup=mk.onpointercancel=e=>{
+  painting=false;if(!bstart)return;
+  const p=pos(e),a=bstart;bstart=null;mxc.putImageData(snap,0,0);
+  const x0=Math.min(a[0],p[0]),x1=Math.max(a[0],p[0]),y0=Math.min(a[1],p[1]),y1=Math.max(a[1],p[1]);
+  if(x1-x0<6||y1-y0<6)return;
+  const k=B.width/mk.width,w=B.width,h=B.height,M=$('#prec').checked?refineBox(x0*k,y0*k,x1*k,y1*k,+$('#tol').value):null;
+  if(M){paintMask(dilate(M,w,h,Math.max(1,Math.round(w/700))),w,h);st('Logo shape selected (red). Press Remove painted area. If it missed parts, raise the sensitivity, press Clear and draw the box again.')}
+  else{mxc.fillStyle='rgba(255,60,90,.6)';mxc.fillRect(x0,y0,x1-x0,y1-y0);st('Area selected. Press Remove painted area.')}
+};
+$('#aiLogo').onclick=()=>{if(cur<0)return;prepMask();setTool('box');st('Draw a box just outside the logo. Precise mode keeps only the logo shape, so the rest of the photo stays untouched. Then press Remove painted area.')};
 
 async function getLama(){
   if(lama)return lama;
@@ -502,14 +586,14 @@ function classicFill(cd,md,S){
   return new ImageData(d,S,S);
 }
 let lamaFail=false;
-async function inpaintRegion(c,M,W,H,x0,y0,x1,y1){
-  const x=c.getContext('2d'),S=512;let fb=false;
+async function inpaintRegion(c,Md,Al,W,H,x0,y0,x1,y1){
+  const x=c.getContext('2d'),S=512,N=S*S;let fb=false;
   const side=Math.round(Math.min(W,H,Math.max(256,Math.max(x1-x0,y1-y0)*2.2)));
   const sx=Math.max(0,Math.min(W-side,Math.round((x0+x1)/2-side/2))),sy=Math.max(0,Math.min(H-side,Math.round((y0+y1)/2-side/2)));
   const kc=document.createElement('canvas');kc.width=kc.height=S;kc.getContext('2d').drawImage(c,sx,sy,side,side,0,0,S,S);
-  const cd=kc.getContext('2d').getImageData(0,0,S,S),mm=new ImageData(S,S),N=S*S;
+  const cd=kc.getContext('2d').getImageData(0,0,S,S),mm=new ImageData(S,S);
   for(let j=0;j<S;j++){const yy=sy+Math.min(side-1,Math.floor(j*side/S));
-    for(let i=0;i<S;i++){const xx=sx+Math.min(side-1,Math.floor(i*side/S));mm.data[(j*S+i)*4+3]=M[yy*W+xx]?255:0}}
+    for(let i=0;i<S;i++){const xx=sx+Math.min(side-1,Math.floor(i*side/S));mm.data[(j*S+i)*4+3]=Md[yy*W+xx]?255:0}}
   let out=null;
   if(!lamaFail)try{
     const ses=await getLama();await tick();
@@ -524,9 +608,17 @@ async function inpaintRegion(c,M,W,H,x0,y0,x1,y1){
   const rc=document.createElement('canvas');rc.width=rc.height=S;rc.getContext('2d').putImageData(out,0,0);
   const t=document.createElement('canvas');t.width=t.height=side;const tx=t.getContext('2d');
   tx.imageSmoothingQuality='high';tx.drawImage(rc,0,0,side,side);
-  const td=tx.getImageData(0,0,side,side).data,reg=x.getImageData(sx,sy,side,side);
-  for(let yy=0;yy<side;yy++)for(let xx=0;xx<side;xx++){const q=(sy+yy)*W+sx+xx;
-    if(M[q]){const i=(yy*side+xx)*4;reg.data[i]=td[i];reg.data[i+1]=td[i+1];reg.data[i+2]=td[i+2];M[q]=0}}
+  const td=tx.getImageData(0,0,side,side).data,reg=x.getImageData(sx,sy,side,side),rd=reg.data;
+  // How much fine texture the untouched surroundings have, so the filled area does not look smoother than the photo
+  const bl=box(rd,side,side,1);let sum=0,cnt=0;
+  for(let yy=0;yy<side;yy+=3)for(let xx=0;xx<side;xx+=3)if(!Al[(sy+yy)*W+sx+xx]){const i=(yy*side+xx)*4;sum+=Math.abs(rd[i+1]-bl[i+1]);cnt++}
+  const amp=Math.min(8,cnt?sum/cnt*1.6:0);
+  for(let yy=0;yy<side;yy++)for(let xx=0;xx<side;xx++){
+    const q=(sy+yy)*W+sx+xx,al=Al[q];if(!al)continue;
+    const i=(yy*side+xx)*4,a=al/255,n=Md[q]?(Math.random()-.5)*2*amp:0;
+    rd[i]=rd[i]*(1-a)+(td[i]+n)*a;rd[i+1]=rd[i+1]*(1-a)+(td[i+1]+n)*a;rd[i+2]=rd[i+2]*(1-a)+(td[i+2]+n)*a;
+    Al[q]=0;Md[q]=0;
+  }
   x.putImageData(reg,sx,sy);return fb;
 }
 function regions(M,W,H){
@@ -551,22 +643,28 @@ function regions(M,W,H){
 }
 $('#rmGo').onclick=async()=>{
   const m=imgs[cur];if(!m)return;
-  if(view==='side'){st('Switch the preview to Edited or Split first.');return}
-  const c=geo(m,3000),W=c.width,H=c.height;
+  if(view==='side'){st('Switch the preview to Edited, Original or Split first.');return}
+  const c=geo(m,4096),W=c.width,H=c.height;
   const mc=document.createElement('canvas');mc.width=W;mc.height=H;const mq=mc.getContext('2d');mq.drawImage(mk,0,0,W,H);
   const md=mq.getImageData(0,0,W,H).data,M=new Uint8Array(W*H);let any=false;
   for(let p=0;p<M.length;p++)if(md[p*4+3]>40){M[p]=1;any=true}
-  if(!any){st('Paint over the area you want removed first.');return}
-  let rs=regions(M,W,H);
+  if(!any){st('Mark the logo first: use Select box, Click logo or the brush.');return}
+  // Only the marked pixels (plus a thin feathered edge) are ever changed; everything else stays exactly as it was
+  const d=Math.max(2,Math.round(Math.max(W,H)/800)),Md=dilate(M,W,H,d),Al=feather(Md,W,H,d);
+  for(let p=0;p<M.length;p++)if(M[p])Al[p]=255;
+  let rs=regions(Md,W,H);
   if(rs.length>8)rs=[[Math.min(...rs.map(r=>r[0])),Math.min(...rs.map(r=>r[1])),Math.max(...rs.map(r=>r[2])),Math.max(...rs.map(r=>r[3]))]];
   let fb=false;
   for(let i=0;i<rs.length;i++){
+    const[x0,y0,x1,y1]=rs[i];let left=false;
+    for(let y=y0;y<=y1&&!left;y++)for(let x=x0;x<=x1;x++)if(Md[y*W+x]){left=true;break}
+    if(!left)continue;
     st((lama?'Removing':'Preparing the removal model, then removing')+' area '+(i+1)+' of '+rs.length+'...');await tick();
-    fb=(await inpaintRegion(c,M,W,H,...rs[i]))||fb;
+    fb=(await inpaintRegion(c,Md,Al,W,H,x0,y0,x1,y1))||fb;
   }
   await swap(m,c);mxc.clearRect(0,0,mk.width,mk.height);schedule();strip();
   setTimeout(()=>{if(maskOn)sync()},150);
-  st(fb?'Done with the built-in fill, because the AI model could not load. It works best on small areas. Use Restore original to go back.':'Done. Use Restore original to go back.');
+  st(fb?'Done with the built-in fill, because the AI model could not load. It works best on small areas. Use Restore original to go back.':'Done. Only the marked pixels changed. Use Restore original to go back.');
 };
 
 // Auto-detect text and named objects, paint them into the mask
@@ -611,7 +709,7 @@ async function autoRemove(text,names){
     let n=0;
     if(text)n+=await findText();
     if(names)n+=(await findObjects(names)).length;
-    if(!n){st('Nothing found to remove. Paint over it with the brush instead.');return}
+    if(!n){setTool('box');st('Nothing found automatically. Draw a box around it with Select box, or click it with Click logo, then press Remove painted area.');return}
     st('Found '+n+'. Removing...');await tick();$('#rmGo').click();
   }catch(e){console.warn(e);st('Detection could not load. Check your connection, or paint over it with the brush.')}
 }
@@ -627,10 +725,11 @@ $('#objSel').onchange=async e=>{
 };
 
 // ---------- prompt box ----------
-const EX=['Soft glowing skin, a bit warmer','Cinematic, moody, add grain','Brighter and more vibrant','Remove the text','Remove the people','Fix pixelation','Square crop, sharper'];
+const EX=['Soft glowing skin, a bit warmer','Cinematic, moody, add grain','Brighter and more vibrant','Remove the text','Remove the people','Fix pixelation','Remove the background'];
 panel.insertAdjacentHTML('afterbegin',`<details open><summary>Prompt</summary>
  <textarea id="pt" rows="3" placeholder="Describe the edit, e.g. smoother skin, warmer, cinematic, square crop" style="width:100%;margin-top:10px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit;resize:vertical"></textarea>
- <div class="chips"><button id="ptGo" class="pri">Apply prompt</button><label style="font-size:13px;color:var(--mute);display:flex;gap:6px;align-items:center"><input type="checkbox" id="ptAll"> All photos</label></div>
+ <div class="chips"><button id="ptGo" class="pri">Apply prompt</button><label style="font-size:13px;color:var(--mute);display:flex;gap:6px;align-items:center"><input type="checkbox" id="ptAll"> All photos</label><button id="ptGen">Generate image</button></div>
+ <label style="display:flex;gap:6px;font-size:13px;color:var(--mute);margin-top:10px"><input type="checkbox" id="ptSmart">Smart mode (beta): understands any wording, downloads a ~700 MB language model, needs a WebGPU browser</label>
  <div class="chips">${EX.map(t=>`<button class="ex">${t}</button>`).join('')}</div>
  <div id="pr" aria-live="polite" style="font-size:12px;color:var(--mute);margin-top:8px;line-height:1.45"></div></details>`);
 const OBJ={person:['person'],people:['person'],man:['person'],woman:['person'],guy:['person'],girl:['person'],boy:['person'],child:['person'],kid:['person'],tourist:['person'],crowd:['person'],photobomber:['person'],car:['car','truck'],vehicle:['car','truck','bus','motorcycle'],truck:['truck'],bus:['bus'],bike:['bicycle','motorcycle'],bicycle:['bicycle'],motorcycle:['motorcycle'],dog:['dog'],cat:['cat'],bird:['bird'],bottle:['bottle'],cup:['cup'],chair:['chair'],bench:['bench'],umbrella:['umbrella'],bag:['backpack','handbag','suitcase'],backpack:['backpack'],phone:['cell phone'],laptop:['laptop'],plant:['potted plant'],boat:['boat']};
@@ -677,7 +776,9 @@ function runPrompt(text){
     t(/rotate|turn/,'Rotate',()=>m.rot=(m.rot+(/left|counter/.test(cl)?3:1))%4);
     t(/flip|mirror/,'Flip',()=>m.flip=!m.flip);
     t(/pixel|blurry|low[- ]res|upscale|enhance|resolution|fix quality|unblur|restore detail|\bhd\b|\b4k\b/,'Fix pixelation',()=>after.add('up'));
-    if(!/blemish|pimple|acne|spot|wrinkle|skin|noise|grain|vignette|shadow|glare/.test(cl))
+    t(/blur(red)? (the )?background|background blur|bokeh/,'Blur background',()=>after.add('bgblur'));
+    t(/(remove|delete|erase|cut out|transparent|isolate)\b.*background|background.*(transparent|removed)|\bcut ?out\b/,'Remove background',()=>after.add('bgrm'));
+    if(!/blemish|pimple|acne|spot|wrinkle|skin|noise|grain|vignette|shadow|glare|background/.test(cl))
       t(/remove|erase|delete|get rid|clean up|take out|cut out/,'Remove',()=>{
         const tx=/\b(text|caption|watermark|logo|writing|letters|words|subtitle|timestamp|date stamp)\b/.test(cl),ns=objNames(cl);
         if(tx)after.add('rt');if(ns.length){after.add('ro');wanted.push(...ns)}
@@ -692,12 +793,105 @@ function runPrompt(text){
   if(miss.length)msg+=' Not understood: "'+miss.join('", "')+'".';
   pr.textContent=msg+' Use Undo to step back.';
   if(after.has('up'))$('#aiUp').click();
+  else if(after.has('bgrm'))bgAction('transparent');
+  else if(after.has('bgblur'))bgAction('blur');
   else if(after.has('rt')||after.has('ro')){pr.textContent=msg+' Removal progress is shown under AI tools.';autoRemove(after.has('rt'),after.has('ro')?[...new Set(wanted)]:null)}
   else if(after.has('rm')&&!maskOn){$('#aiRm').click();pr.textContent=msg+' Paint over the object, then press Remove painted area.'}
 }
-$('#ptGo').onclick=()=>runPrompt($('#pt').value);
-$('#pt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();runPrompt($('#pt').value)}});
+$('#ptGo').onclick=()=>submit();
+$('#pt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submit()}});
 panel.addEventListener('click',e=>{if(e.target.classList.contains('ex')){$('#pt').value=e.target.textContent;runPrompt(e.target.textContent)}});
+
+// ---------- background tools ----------
+let bgLib=null;
+async function cutout(m){
+  st('Loading background removal (first use only)...');
+  if(!bgLib){
+    for(const u of['https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.5.5/+esm','https://esm.sh/@imgly/background-removal@1.5.5']){
+      try{bgLib=await import(u);break}catch(e){console.warn(e)}}
+    if(!bgLib)throw new Error('Could not load the background model');
+  }
+  const blob=await new Promise(r=>geo(m,2048).toBlob(r,'image/png'));
+  const out=await bgLib.removeBackground(blob,{progress:(k,a,t)=>st('Removing background... '+(t?Math.round(a/t*100)+'%':''))});
+  return createImageBitmap(out);
+}
+// The cut-out only supplies the outline; the pixels come from the full-size photo, so the subject keeps its detail.
+function applyBg(m,cut,mode,color){
+  const base=geo(m,4096),W=base.width,H=base.height;
+  const fg=document.createElement('canvas');fg.width=W;fg.height=H;const f=fg.getContext('2d');
+  f.drawImage(base,0,0);f.globalCompositeOperation='destination-in';f.drawImage(cut,0,0,W,H);
+  const out=document.createElement('canvas');out.width=W;out.height=H;const o=out.getContext('2d');
+  if(mode==='color'){o.fillStyle=color;o.fillRect(0,0,W,H)}
+  else if(mode==='blur'){
+    const pad=Math.round(W/40);
+    if('filter' in o){o.filter='blur('+Math.round(W/90)+'px)';o.drawImage(base,-pad,-pad,W+2*pad,H+2*pad);o.filter='none'}
+    else{const sm=document.createElement('canvas');sm.width=Math.max(8,W>>4);sm.height=Math.max(8,H>>4);sm.getContext('2d').drawImage(base,0,0,sm.width,sm.height);o.imageSmoothingQuality='high';o.drawImage(sm,0,0,W,H)}
+  }
+  o.drawImage(fg,0,0);return out;
+}
+async function bgAction(mode){
+  const m=imgs[cur];if(!m)return;
+  try{
+    const cut=await cutout(m);st('Applying...');await tick();
+    await swap(m,applyBg(m,cut,mode,$('#bgCol').value));schedule();strip();
+    st('Done. Use Restore original to go back.'+(mode==='transparent'?' Export as PNG or WebP to keep the transparency.':''));
+  }catch(e){console.warn(e);st('Background removal could not load. Check your connection and try again.')}
+}
+$('#bgRm').onclick=()=>bgAction('transparent');
+$('#bgBlur').onclick=()=>bgAction('blur');
+$('#bgFill').onclick=()=>bgAction('color');
+
+// ---------- generate an image from text ----------
+$('#ptGen').onclick=async()=>{
+  const t=$('#pt').value.trim(),pr=$('#pr');
+  if(!t){pr.textContent='Describe the image you want, then press Generate image.';return}
+  pr.textContent='Generating... this can take up to a minute. Only your text is sent to the free image service, never your photos.';
+  try{
+    const im=new Image();im.crossOrigin='anonymous';
+    await new Promise((ok,no)=>{im.onload=ok;im.onerror=()=>no(new Error('The image service did not respond'));
+      im.src='https://image.pollinations.ai/prompt/'+encodeURIComponent(t)+'?width=1024&height=1024&nologo=true&seed='+Math.floor(Math.random()*1e6)});
+    const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;c.getContext('2d').drawImage(im,0,0);
+    const b=await new Promise(r=>c.toBlob(r,'image/png'));
+    load([new File([b],'generated-'+(imgs.length+1)+'.png',{type:'image/png'})]);
+    pr.textContent='Done. The generated image was added as a new photo in the strip below.';
+  }catch(e){console.warn(e);pr.textContent='Image generation is unavailable right now. The free service may be busy or blocking requests. Try again later.'}
+};
+
+// ---------- smart mode: a small language model that runs in your browser ----------
+let llm=null;
+async function getLLM(){
+  if(llm)return llm;
+  if(!navigator.gpu)throw new Error('this browser has no WebGPU');
+  const web=await import('https://esm.run/@mlc-ai/web-llm');
+  llm=await web.CreateMLCEngine('Llama-3.2-1B-Instruct-q4f16_1-MLC',{initProgressCallback:p=>$('#pr').textContent='Loading the language model: '+Math.round(p.progress*100)+'% (first use only)'});
+  return llm;
+}
+async function smartPrompt(text){
+  const m=imgs[cur],pr=$('#pr');if(!m){pr.textContent='Open a photo first.';return}
+  const sys='You turn photo editing requests into JSON. Reply with JSON only, shaped like {"adjust":{},"preset":null,"crop":null,"rotate":null,"flip":false,"actions":[]}. "adjust" may use these keys with numbers to add (positive or negative): '+KEYS.map(k=>k+' ('+lim(k).join(' to ')+')').join(', ')+'. Use values around 15 to 40 unless the user asks for a strong change. "preset" is one of '+Object.keys(PRESETS).join(', ')+' or null. "crop" is one of 1:1, 4:5, 3:2, 16:9 or null. "rotate" is "left", "right" or null. "actions" may contain: fix_pixelation, remove_text, remove_logo, remove_background, blur_background.';
+  const eng=await getLLM();pr.textContent='Thinking...';
+  const r=await eng.chat.completions.create({messages:[{role:'system',content:sys},{role:'user',content:text}],temperature:0,max_tokens:300,response_format:{type:'json_object'}});
+  const j=JSON.parse(r.choices[0].message.content),done=[],acts=new Set(Array.isArray(j.actions)?j.actions:[]);
+  push();
+  for(const[k,v]of Object.entries(j.adjust||{}))if(KEYS.includes(k)&&typeof v==='number'){const[a,b]=lim(k);m.set[k]=Math.round(Math.max(a,Math.min(b,m.set[k]+v)));done.push(k)}
+  if(PRESETS[j.preset]){Object.assign(m.set,PRESETS[j.preset]);done.push(j.preset)}
+  const ar={'1:1':1,'4:5':.8,'3:2':1.5,'16:9':16/9}[j.crop];if(ar){m.aspect=ar;done.push('crop '+j.crop)}
+  if(j.rotate==='left'||j.rotate==='right'){m.rot=(m.rot+(j.rotate==='left'?3:1))%4;done.push('rotate')}
+  if(j.flip===true){m.flip=!m.flip;done.push('flip')}
+  if(!done.length&&!acts.size){m.hist.pop();throw new Error('no usable edit came back')}
+  syncUI();schedule();strip();
+  pr.textContent='Applied: '+[...done,...acts].join(', ')+'. Use Undo to step back.';
+  if(acts.has('fix_pixelation'))$('#aiUp').click();
+  else if(acts.has('remove_background'))bgAction('transparent');
+  else if(acts.has('blur_background'))bgAction('blur');
+  else if(acts.has('remove_text')||acts.has('remove_logo'))autoRemove(true,null);
+}
+async function submit(){
+  const t=$('#pt').value;
+  if(!$('#ptSmart').checked)return runPrompt(t);
+  try{await smartPrompt(t)}
+  catch(e){console.warn(e);runPrompt(t);$('#pr').textContent+=' (Smart mode could not run: '+(e.message||'error')+'. The built-in understanding was used.)'}
+}
 </script>
 </body>
 </html>
