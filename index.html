@@ -386,7 +386,7 @@ $('#vbar').addEventListener('click',e=>{
   draw(false);
 });
 addEventListener('keydown',e=>{
-  if(cur<0||/INPUT|SELECT/.test(e.target.tagName))return;
+  if(cur<0||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;
   if(e.key==='+'||e.key==='=')zoomTo(z*1.25);
   else if(e.key==='-')zoomTo(z/1.25);
   else if(e.key==='0')resetView();
@@ -404,6 +404,7 @@ addEventListener('appinstalled',()=>$('#install').hidden=true);
 // ---------- AI tools ----------
 panel.insertAdjacentHTML('afterbegin',`<details open><summary>AI tools</summary>
  <div class="chips"><button id="aiUp" class="pri">Fix pixelation (2x)</button><button id="aiRm">Remove objects</button><button id="aiRest">Restore original</button></div>
+ <div class="chips"><button id="aiTxt">Find text</button><select id="objSel" aria-label="Find an object"><option value="">Find object...</option><option>person</option><option>car</option><option>truck</option><option>bus</option><option>bicycle</option><option>motorcycle</option><option>dog</option><option>cat</option><option>bird</option><option>bottle</option><option>cup</option><option>chair</option><option>bench</option><option>umbrella</option><option>backpack</option><option>handbag</option><option>cell phone</option><option>laptop</option><option>potted plant</option><option>boat</option></select></div>
  <div id="rmTools" hidden><label class="row">Brush size<input type="range" id="bs" min="6" max="120" value="40"><output id="bsv">40</output></label>
  <div class="chips"><button id="rmGo" class="pri">Remove painted area</button><button id="rmClr">Clear</button><button id="rmDone">Done</button></div></div>
  <div id="st" aria-live="polite"></div></details>`);
@@ -500,40 +501,203 @@ function classicFill(cd,md,S){
   }
   return new ImageData(d,S,S);
 }
-$('#rmGo').onclick=async()=>{
-  const m=imgs[cur];if(!m)return;
-  const c=geo(m,3000),W=c.width,H=c.height,x=c.getContext('2d');
-  const mc=document.createElement('canvas');mc.width=W;mc.height=H;const mq=mc.getContext('2d');mq.drawImage(mk,0,0,W,H);
-  const md=mq.getImageData(0,0,W,H).data,M=new Uint8Array(W*H);let x0=W,y0=H,x1=-1,y1=-1;
-  for(let p=0;p<M.length;p++)if(md[p*4+3]>40){M[p]=1;const px=p%W,py=(p/W)|0;if(px<x0)x0=px;if(px>x1)x1=px;if(py<y0)y0=py;if(py>y1)y1=py}
-  if(x1<0){st('Paint over the area you want removed first.');return}
+let lamaFail=false;
+async function inpaintRegion(c,M,W,H,x0,y0,x1,y1){
+  const x=c.getContext('2d'),S=512;let fb=false;
   const side=Math.round(Math.min(W,H,Math.max(256,Math.max(x1-x0,y1-y0)*2.2)));
   const sx=Math.max(0,Math.min(W-side,Math.round((x0+x1)/2-side/2))),sy=Math.max(0,Math.min(H-side,Math.round((y0+y1)/2-side/2)));
-  const S=512,mkc=s=>{const k=document.createElement('canvas');k.width=k.height=S;k.getContext('2d').drawImage(s,sx,sy,side,side,0,0,S,S);return k.getContext('2d').getImageData(0,0,S,S)};
-  const cd=mkc(c),mm=mkc(mc);let out;
-  try{
-    const ses=await getLama();st('Removing... this can take up to a minute.');await tick();
-    const img=new Float32Array(3*S*S),msk=new Float32Array(S*S),N=S*S;
+  const kc=document.createElement('canvas');kc.width=kc.height=S;kc.getContext('2d').drawImage(c,sx,sy,side,side,0,0,S,S);
+  const cd=kc.getContext('2d').getImageData(0,0,S,S),mm=new ImageData(S,S),N=S*S;
+  for(let j=0;j<S;j++){const yy=sy+Math.min(side-1,Math.floor(j*side/S));
+    for(let i=0;i<S;i++){const xx=sx+Math.min(side-1,Math.floor(i*side/S));mm.data[(j*S+i)*4+3]=M[yy*W+xx]?255:0}}
+  let out=null;
+  if(!lamaFail)try{
+    const ses=await getLama();await tick();
+    const img=new Float32Array(3*N),msk=new Float32Array(N);
     for(let p=0;p<N;p++){img[p]=cd.data[p*4]/255;img[N+p]=cd.data[p*4+1]/255;img[2*N+p]=cd.data[p*4+2]/255;msk[p]=mm.data[p*4+3]>40?1:0}
     const r=await ses.run({image:new ort.Tensor('float32',img,[1,3,S,S]),mask:new ort.Tensor('float32',msk,[1,1,S,S])});
     const o=r[Object.keys(r)[0]].data;let top=0;for(let p=0;p<o.length;p+=97)top=Math.max(top,o[p]);
     const sc=top<=1.5?255:1;out=new ImageData(S,S);
     for(let p=0;p<N;p++){out.data[p*4]=o[p]*sc;out.data[p*4+1]=o[N+p]*sc;out.data[p*4+2]=o[2*N+p]*sc;out.data[p*4+3]=255}
-  }catch(e){
-    console.warn(e);st('The AI model could not load, so the built-in fill was used (best for small objects).');await tick();
-    out=classicFill(cd,mm,S);
-  }
+  }catch(e){console.warn(e);lamaFail=true}
+  if(!out){out=classicFill(cd,mm,S);fb=true}
   const rc=document.createElement('canvas');rc.width=rc.height=S;rc.getContext('2d').putImageData(out,0,0);
   const t=document.createElement('canvas');t.width=t.height=side;const tx=t.getContext('2d');
   tx.imageSmoothingQuality='high';tx.drawImage(rc,0,0,side,side);
   const td=tx.getImageData(0,0,side,side).data,reg=x.getImageData(sx,sy,side,side);
-  for(let yy=0;yy<side;yy++)for(let xx=0;xx<side;xx++)if(M[(sy+yy)*W+sx+xx]){
-    const i=(yy*side+xx)*4;reg.data[i]=td[i];reg.data[i+1]=td[i+1];reg.data[i+2]=td[i+2]}
-  x.putImageData(reg,sx,sy);
+  for(let yy=0;yy<side;yy++)for(let xx=0;xx<side;xx++){const q=(sy+yy)*W+sx+xx;
+    if(M[q]){const i=(yy*side+xx)*4;reg.data[i]=td[i];reg.data[i+1]=td[i+1];reg.data[i+2]=td[i+2];M[q]=0}}
+  x.putImageData(reg,sx,sy);return fb;
+}
+function regions(M,W,H){
+  const g=Math.max(8,Math.round(Math.max(W,H)/90)),gw=Math.ceil(W/g),gh=Math.ceil(H/g),cell=new Uint8Array(gw*gh);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(M[y*W+x])cell[((y/g)|0)*gw+((x/g)|0)]=1;
+  const dl=cell.slice();
+  for(let y=0;y<gh;y++)for(let x=0;x<gw;x++)if(cell[y*gw+x])for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+    const X=x+dx,Y=y+dy;if(X>=0&&Y>=0&&X<gw&&Y<gh)dl[Y*gw+X]=1}
+  const lab=new Int16Array(gw*gh),out=[];let n=0;
+  for(let s=0;s<dl.length;s++){
+    if(!dl[s]||lab[s])continue;n++;lab[s]=n;const stk=[s];let x0=1e9,y0=1e9,x1=-1,y1=-1;
+    while(stk.length){
+      const p=stk.pop(),px=p%gw,py=(p/gw)|0;
+      if(cell[p]){x0=Math.min(x0,px);x1=Math.max(x1,px);y0=Math.min(y0,py);y1=Math.max(y1,py)}
+      for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){
+        const X=px+dx,Y=py+dy;if(X<0||Y<0||X>=gw||Y>=gh)continue;
+        const q=Y*gw+X;if(dl[q]&&!lab[q]){lab[q]=n;stk.push(q)}}
+    }
+    if(x1>=0)out.push([x0*g,y0*g,Math.min(W,(x1+1)*g)-1,Math.min(H,(y1+1)*g)-1]);
+  }
+  return out;
+}
+$('#rmGo').onclick=async()=>{
+  const m=imgs[cur];if(!m)return;
+  if(view==='side'){st('Switch the preview to Edited or Split first.');return}
+  const c=geo(m,3000),W=c.width,H=c.height;
+  const mc=document.createElement('canvas');mc.width=W;mc.height=H;const mq=mc.getContext('2d');mq.drawImage(mk,0,0,W,H);
+  const md=mq.getImageData(0,0,W,H).data,M=new Uint8Array(W*H);let any=false;
+  for(let p=0;p<M.length;p++)if(md[p*4+3]>40){M[p]=1;any=true}
+  if(!any){st('Paint over the area you want removed first.');return}
+  let rs=regions(M,W,H);
+  if(rs.length>8)rs=[[Math.min(...rs.map(r=>r[0])),Math.min(...rs.map(r=>r[1])),Math.max(...rs.map(r=>r[2])),Math.max(...rs.map(r=>r[3]))]];
+  let fb=false;
+  for(let i=0;i<rs.length;i++){
+    st((lama?'Removing':'Preparing the removal model, then removing')+' area '+(i+1)+' of '+rs.length+'...');await tick();
+    fb=(await inpaintRegion(c,M,W,H,...rs[i]))||fb;
+  }
   await swap(m,c);mxc.clearRect(0,0,mk.width,mk.height);schedule();strip();
   setTimeout(()=>{if(maskOn)sync()},150);
-  if(!$('#st').textContent.startsWith('The AI'))st('Done. Use Restore original to go back.');
+  st(fb?'Done with the built-in fill, because the AI model could not load. It works best on small areas. Use Restore original to go back.':'Done. Use Restore original to go back.');
 };
+
+// Auto-detect text and named objects, paint them into the mask
+let ocr=null,det=null;
+function prepMask(){
+  if(view==='side')document.querySelector('#vbar button[data-v=after]').click();
+  if(!maskOn)$('#aiRm').click();else if(mk.width!==cv.width||mk.height!==cv.height)sync();
+}
+function paintBoxes(bs,c,pad){
+  const sx=mk.width/c.width,sy=mk.height/c.height,px=pad*sx,py=pad*sy;
+  mxc.fillStyle='rgba(255,60,90,.6)';
+  for(const[x0,y0,x1,y1]of bs)mxc.fillRect(x0*sx-px,y0*sy-py,(x1-x0)*sx+2*px,(y1-y0)*sy+2*py);
+}
+async function findText(){
+  const m=imgs[cur];if(!m)return 0;
+  prepMask();const c=geo(m,2400);
+  st('Loading text detection (first use only)...');
+  if(!window.Tesseract)await loadJS('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+  if(!ocr)ocr=await Tesseract.createWorker('eng');
+  st('Looking for text...');await tick();
+  const{data}=await ocr.recognize(c);
+  const ws=(data.words||[]).filter(w=>w.confidence>30&&/\S/.test(w.text)&&w.bbox.x1-w.bbox.x0>4);
+  paintBoxes(ws.map(w=>[w.bbox.x0,w.bbox.y0,w.bbox.x1,w.bbox.y1]),c,Math.max(4,c.width/300));
+  return ws.length;
+}
+async function findObjects(names){
+  const m=imgs[cur];if(!m)return[];
+  prepMask();const c=geo(m,1200);
+  if(!det){
+    st('Loading object detection (first use only)...');
+    if(!window.tf)await loadJS('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.11.0/dist/tf.min.js');
+    if(!window.cocoSsd)await loadJS('https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js');
+    det=await cocoSsd.load();
+  }
+  st('Looking for objects...');await tick();
+  const ps=(await det.detect(c,30,.25)).filter(p=>!names||names.includes(p.class));
+  paintBoxes(ps.map(p=>[p.bbox[0],p.bbox[1],p.bbox[0]+p.bbox[2],p.bbox[1]+p.bbox[3]]),c,Math.max(6,c.width/120));
+  return ps;
+}
+async function autoRemove(text,names){
+  try{
+    let n=0;
+    if(text)n+=await findText();
+    if(names)n+=(await findObjects(names)).length;
+    if(!n){st('Nothing found to remove. Paint over it with the brush instead.');return}
+    st('Found '+n+'. Removing...');await tick();$('#rmGo').click();
+  }catch(e){console.warn(e);st('Detection could not load. Check your connection, or paint over it with the brush.')}
+}
+$('#aiTxt').onclick=async()=>{
+  if(cur<0)return;
+  try{const n=await findText();st(n?'Found '+n+' text areas (red). Paint to add more or press Clear, then Remove painted area.':'No text found. Paint over it with the brush instead.')}
+  catch(e){console.warn(e);st('Text detection could not load. Check your connection and try again.')}
+};
+$('#objSel').onchange=async e=>{
+  const v=e.target.value;e.target.value='';if(cur<0||!v)return;
+  try{const ps=await findObjects([v]);st(ps.length?'Found '+ps.length+' '+v+' (red). Paint to add more or press Clear, then Remove painted area.':'No '+v+' found. Paint over it with the brush instead.')}
+  catch(e2){console.warn(e2);st('Object detection could not load. Check your connection and try again.')}
+};
+
+// ---------- prompt box ----------
+const EX=['Soft glowing skin, a bit warmer','Cinematic, moody, add grain','Brighter and more vibrant','Remove the text','Remove the people','Fix pixelation','Square crop, sharper'];
+panel.insertAdjacentHTML('afterbegin',`<details open><summary>Prompt</summary>
+ <textarea id="pt" rows="3" placeholder="Describe the edit, e.g. smoother skin, warmer, cinematic, square crop" style="width:100%;margin-top:10px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit;resize:vertical"></textarea>
+ <div class="chips"><button id="ptGo" class="pri">Apply prompt</button><label style="font-size:13px;color:var(--mute);display:flex;gap:6px;align-items:center"><input type="checkbox" id="ptAll"> All photos</label></div>
+ <div class="chips">${EX.map(t=>`<button class="ex">${t}</button>`).join('')}</div>
+ <div id="pr" aria-live="polite" style="font-size:12px;color:var(--mute);margin-top:8px;line-height:1.45"></div></details>`);
+const OBJ={person:['person'],people:['person'],man:['person'],woman:['person'],guy:['person'],girl:['person'],boy:['person'],child:['person'],kid:['person'],tourist:['person'],crowd:['person'],photobomber:['person'],car:['car','truck'],vehicle:['car','truck','bus','motorcycle'],truck:['truck'],bus:['bus'],bike:['bicycle','motorcycle'],bicycle:['bicycle'],motorcycle:['motorcycle'],dog:['dog'],cat:['cat'],bird:['bird'],bottle:['bottle'],cup:['cup'],chair:['chair'],bench:['bench'],umbrella:['umbrella'],bag:['backpack','handbag','suitcase'],backpack:['backpack'],phone:['cell phone'],laptop:['laptop'],plant:['potted plant'],boat:['boat']};
+const objNames=cl=>[...new Set((cl.match(/[a-z]+/g)||[]).flatMap(w=>OBJ[w]||[]))];
+const lim=k=>[+$('#s_'+k).min,+$('#s_'+k).max];
+function runPrompt(text){
+  const m=imgs[cur],pr=$('#pr');
+  if(!m){pr.textContent='Open a photo first.';return}
+  if(!text.trim()){pr.textContent='Type what you want changed.';return}
+  push();const done=[],miss=[],after=new Set(),wanted=[];
+  text.toLowerCase().split(/[,;.\n]|\bthen\b|\band\b(?=\s+(?:make|add|remove|fix|crop|rotate|flip))/).forEach(cl=>{
+    cl=cl.trim();if(!cl)return;let hit=false;
+    const sg=/\b(less|reduce|reduced|lower|decrease|without|too much|tone down|no)\b/.test(cl)?-1:1;
+    const k=/\b(slight|slightly|subtle|subtly|bit|little|touch|hint)\b/.test(cl)?.5:/\b(very|much|strong|strongly|heavy|heavily|extreme|lot|really|super|max)\b/.test(cl)?1.7:1;
+    const add=(key,d,ns)=>{const[a,b]=lim(key);m.set[key]=Math.round(Math.max(a,Math.min(b,m.set[key]+d*k*(ns?1:sg))))};
+    const t=(re,label,fn)=>{if(re.test(cl)){fn();if(!done.includes(label))done.push(label);hit=true}};
+    const preset=n=>Object.assign(m.set,PRESETS[n]);
+    t(/reset|start over/,'Reset',()=>Object.assign(m,{set:blank(),rot:0,flip:false,aspect:0}));
+    t(/black and white|b&w|monochrome|\bmono\b|gr[ae]yscale/,'Black and white',()=>preset('Mono'));
+    t(/cinematic|movie|moody/,'Cinematic look',()=>preset('Cinematic'));
+    t(/vintage|retro|film look|analog|warm film/,'Warm film look',()=>preset('Warm film'));
+    t(/portrait|headshot|beauty/,'Portrait glow',()=>preset('Portrait glow'));
+    t(/bright|lighten|light up|exposure/,sg>0?'Brighter':'Less bright',()=>{if(!/shadow|highlight/.test(cl))add('exposure',40)});
+    t(/\bdark|darken|\bdim\b/,sg>0?'Darker':'Less dark',()=>add('exposure',-40));
+    t(/contrast|punch|\bpop\b/,'Contrast',()=>add('contrast',25));
+    t(/smooth|soft skin|soften|flawless|blemish|pimple|acne|spots|wrinkle|retouch|airbrush|even skin/,'Skin smoothing',()=>add('smooth',40));
+    t(/glow|radiant|luminous|dewy/,'Skin glow',()=>add('glow',30));
+    t(/\bwarm|golden|sunny|sunset/,'Warmer',()=>add('temp',25));
+    t(/\bcool|\bcold|icy|\bblue|teal/,'Cooler',()=>add('temp',-25));
+    t(/\btan\b|tanned|bronze|sun-?kissed/,'Skin tone',()=>add('tone',25));
+    t(/desaturat|muted|\bdull|faded|pastel/,'Muted color',()=>add('saturation',-25,1));
+    t(/vibrant|vivid|colou?rful|(?<!de)saturat/,'Richer color',()=>{add('vibrance',30);add('saturation',10)});
+    t(/soft focus|dreamy|hazy/,'Soft focus',()=>{add('clarity',-30,1);add('glow',20,1)});
+    t(/sharp|crisp|detail|clarity|texture/,'Sharper',()=>{add('sharpen',35);add('clarity',15)});
+    t(/vignette|dark edges/,'Vignette',()=>add('vignette',30));
+    t(/grain|film texture/,'Grain',()=>add('grain',20));
+    t(/shadow/,'Shadows',()=>add('shadows',/deep|dark|crush|richer/.test(cl)?-30:30));
+    t(/highlight|glare|blown/,'Highlights',()=>add('highlights',/recover|protect|blown|glare|tone down|reduce|less/.test(cl)?-30:30,1));
+    t(/square|1:1|instagram post/,'Square crop',()=>m.aspect=1);
+    t(/4:5|instagram portrait/,'4:5 crop',()=>m.aspect=.8);
+    t(/3:2/,'3:2 crop',()=>m.aspect=1.5);
+    t(/16:9|widescreen/,'16:9 crop',()=>m.aspect=16/9);
+    t(/no crop|uncrop|original ratio/,'Original crop',()=>m.aspect=0);
+    t(/rotate|turn/,'Rotate',()=>m.rot=(m.rot+(/left|counter/.test(cl)?3:1))%4);
+    t(/flip|mirror/,'Flip',()=>m.flip=!m.flip);
+    t(/pixel|blurry|low[- ]res|upscale|enhance|resolution|fix quality|unblur|restore detail|\bhd\b|\b4k\b/,'Fix pixelation',()=>after.add('up'));
+    if(!/blemish|pimple|acne|spot|wrinkle|skin|noise|grain|vignette|shadow|glare/.test(cl))
+      t(/remove|erase|delete|get rid|clean up|take out|cut out/,'Remove',()=>{
+        const tx=/\b(text|caption|watermark|logo|writing|letters|words|subtitle|timestamp|date stamp)\b/.test(cl),ns=objNames(cl);
+        if(tx)after.add('rt');if(ns.length){after.add('ro');wanted.push(...ns)}
+        if(!tx&&!ns.length)after.add('rm');
+      });
+    if(!hit)miss.push(cl);
+  });
+  if(!done.length){m.hist.pop();pr.textContent='I did not recognise that. Try words like brighter, warmer, smoother skin, cinematic, black and white, sharper, vignette, square crop, rotate left, fix pixelation or remove an object.';return}
+  if($('#ptAll').checked)imgs.forEach((o,i)=>{if(i!==cur){o.hist.push(JSON.stringify([o.set,o.rot,o.flip,o.aspect]));o.set={...m.set}}});
+  syncUI();schedule();strip();
+  let msg='Applied: '+done.join(', ')+'.';
+  if(miss.length)msg+=' Not understood: "'+miss.join('", "')+'".';
+  pr.textContent=msg+' Use Undo to step back.';
+  if(after.has('up'))$('#aiUp').click();
+  else if(after.has('rt')||after.has('ro')){pr.textContent=msg+' Removal progress is shown under AI tools.';autoRemove(after.has('rt'),after.has('ro')?[...new Set(wanted)]:null)}
+  else if(after.has('rm')&&!maskOn){$('#aiRm').click();pr.textContent=msg+' Paint over the object, then press Remove painted area.'}
+}
+$('#ptGo').onclick=()=>runPrompt($('#pt').value);
+$('#pt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();runPrompt($('#pt').value)}});
+panel.addEventListener('click',e=>{if(e.target.classList.contains('ex')){$('#pt').value=e.target.textContent;runPrompt(e.target.textContent)}});
 </script>
 </body>
 </html>
